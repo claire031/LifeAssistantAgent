@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>生活助理智能体 · 前端演示</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; background: #f7f7f8; }
+    header { background: #3a7afe; color: white; padding: 16px 24px; }
+    main { max-width: 960px; margin: 20px auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); }
+    h1 { margin: 0; font-size: 18px; }
+    label { display: block; margin-bottom: 8px; font-weight: 600; }
+    textarea { width: 100%; min-height: 160px; padding: 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; resize: vertical; }
+    .actions { display: flex; gap: 12px; margin-top: 12px; }
+    button { padding: 10px 14px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    button.primary { background: #3a7afe; color: white; }
+    button.secondary { background: #eee; }
+    .status { margin-top: 8px; color: #555; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; }
+    th, td { padding: 8px; border-bottom: 1px solid #eee; text-align: left; }
+    th { background: #fafafa; }
+    .raw { white-space: pre-wrap; background: #fafafa; border: 1px solid #eee; padding: 10px; border-radius: 8px; margin-top: 10px; font-size: 12px; color: #333; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>生活助理智能体 · 演示界面</h1>
+  </header>
+  <main>
+    <section>
+      <label for="prompt">请输入你的近期事件/需求（默认示例可直接使用）：</label>
+      <textarea id="prompt"></textarea>
+      <div class="actions">
+        <button class="primary" id="generateBtn">生成结构化日程</button>
+        <button class="secondary" id="remindBtn" disabled>启动提醒任务</button>
+      </div>
+      <div class="status" id="status">状态：待操作</div>
+      <div class="status" id="baseNow"></div>
+      <div class="status" id="planMeta"></div>
+      <div style="margin-top:10px; display:flex; gap:12px; align-items:center;">
+        <label>规划周期：</label>
+        <select id="horizonSelect">
+          <option value="day">单日</option>
+          <option value="week" selected>一周</option>
+          <option value="month">一月</option>
+          <option value="quarter">一季度</option>
+        </select>
+        <label>起始日期：</label>
+        <input id="startDateInput" type="date" />
+      </div>
+    </section>
+
+    <section>
+      <h3>生成的日程安排</h3>
+      <table id="scheduleTable">
+        <thead>
+          <tr>
+            <th>开始时间</th>
+            <th>结束时间</th>
+            <th>标题</th>
+            <th>类别</th>
+            <th>提前提醒(分钟)</th>
+            <th>详情</th>
+            <th>备注</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div>
+        <details>
+          <summary>查看原始模型输出 / 调试信息</summary>
+          <div id="rawOutput" class="raw"></div>
+          <div id="errorOutput" class="raw" style="color:#a00"></div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const promptEl = document.getElementById('prompt');
+    const genBtn = document.getElementById('generateBtn');
+    const remindBtn = document.getElementById('remindBtn');
+    const statusEl = document.getElementById('status');
+    const baseNowEl = document.getElementById('baseNow');
+    const tableBody = document.querySelector('#scheduleTable tbody');
+    const rawEl = document.getElementById('rawOutput');
+    const errEl = document.getElementById('errorOutput');
+
+    const defaultPrompt = `请为我规划明天的安排：\n- 早上7:30 服用维生素C一片；\n- 中午12:00 与同事午餐；\n- 晚上进行30分钟有氧运动；\n- 本周需要安排一次采购和房间整理。\n请整合为结构化日程（JSON数组），包含字段：title, category, start_time(ISO), end_time(或duration_minutes), details, reminder_minutes_before。请避免时间冲突，必要时按优先级（用药＞运动＞其他）调整并注明原因。`;
+    promptEl.value = defaultPrompt;
+
+    let currentEvents = [];
+
+    function renderTable(events) {
+      tableBody.innerHTML = '';
+      for (const e of events) {
+        const tr = document.createElement('tr');
+        const endDisplay = e.end_time || '';
+        tr.innerHTML = `
+          <td>${e.start_time}</td>
+          <td>${endDisplay}</td>
+          <td>${e.title}</td>
+          <td>${e.category}</td>
+          <td>${e.reminder_minutes_before ?? ''}</td>
+          <td>${e.details ?? ''}</td>
+          <td>${e.notes ?? ''}</td>
+        `;
+        tableBody.appendChild(tr);
+      }
+    }
+
+    // 替换生成按钮点击逻辑，携带 horizon 与 start_date
+    genBtn.addEventListener('click', async () => {
+      statusEl.textContent = '状态：正在生成日程...';
+      baseNowEl.textContent = '';
+      document.getElementById('planMeta').textContent = '';
+      remindBtn.disabled = true;
+      rawEl.textContent = '';
+      errEl.textContent = '';
+    
+      try {
+        const horizon = document.getElementById('horizonSelect').value;
+        const startDateRaw = document.getElementById('startDateInput').value; // YYYY-MM-DD or empty
+        const payload = {
+          prompt: promptEl.value,
+          horizon,
+          start_date: startDateRaw || null,
+        };
+        const resp = await fetch('/api/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!resp.ok) throw new Error('生成失败');
+        const data = await resp.json();
+        currentEvents = data.events || [];
+        renderTable(currentEvents);
+        rawEl.textContent = (data.raw_output || '') + '\n\n基准时间: ' + (data.base_now || '') + ' / 时区: ' + (data.timezone || '');
+        errEl.textContent = data.error_message || '';
+        baseNowEl.textContent = '基准时间：' + (data.base_now || '') + '（时区：' + (data.timezone || '') + '）';
+        document.getElementById('planMeta').textContent = `范围：${data.plan_horizon || ''}，起始：${data.plan_start || ''}，天数：${data.plan_days || ''}`;
+        if (currentEvents.length > 0) {
+          statusEl.textContent = `状态：生成成功，共 ${currentEvents.length} 条事件`;
+        } else {
+          statusEl.textContent = '状态：已返回，但事件为空。请检查原始输出或重试。';
+        }
+        remindBtn.disabled = currentEvents.length === 0;
+      } catch (err) {
+        statusEl.textContent = '状态：生成失败，请重试';
+        errEl.textContent = String(err);
+        console.error(err);
+      }
+    });
+
+    remindBtn.addEventListener('click', async () => {
+      statusEl.textContent = '状态：正在启动提醒任务...' ;
+      try {
+        const resp = await fetch('/api/remind', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ events: currentEvents })
+        });
+        if (!resp.ok) throw new Error('提醒任务启动失败');
+        const data = await resp.json();
+        statusEl.textContent = '状态：提醒任务已启动（到时在服务器控制台打印提醒内容）';
+      } catch (err) {
+        statusEl.textContent = '状态：提醒任务启动失败';
+        console.error(err);
+      }
+    });
+
+    // 修正尾部绑定的元素ID，避免空引用；并修正错误信息元素ID
+    async function generatePlan() {
+      const prompt = document.getElementById('prompt').value.trim();
+      const horizon = document.getElementById('horizonSelect').value;
+      const startDateRaw = document.getElementById('startDateInput').value; // YYYY-MM-DD or empty
+      const payload = {
+        prompt,
+        horizon,
+        start_date: startDateRaw || null,
+      };
+      const resp = await fetch('/api/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      document.getElementById('baseNow').innerText = `${data.base_now} [${data.timezone}]`;
+      document.getElementById('rawOutput').innerText = data.raw_output || '';
+      document.getElementById('errorOutput').innerText = data.error_message || '';
+      const planMeta = document.getElementById('planMeta');
+      if (planMeta) {
+        planMeta.innerText = `范围：${data.plan_horizon || ''}, 起始：${data.plan_start || ''}, 天数：${data.plan_days || ''}`;
+      }
+      renderTable(data.events || []);
+    }
+    
+    document.getElementById('generateBtn').addEventListener('click', generatePlan);
+  </script>
+</body>
+</html>

@@ -90,6 +90,7 @@
     promptEl.value = defaultPrompt;
 
     let currentEvents = [];
+    let isGenerating = false;
 
     function renderTable(events) {
       tableBody.innerHTML = '';
@@ -109,8 +110,11 @@
       }
     }
 
-    // 替换生成按钮点击逻辑，携带 horizon 与 start_date
-    genBtn.addEventListener('click', async () => {
+    // 统一到 generatePlan，移除重复的点击处理，避免并发与竞态
+    // genBtn.addEventListener('click', async () => { ... }) 已移除
+    async function generatePlan() {
+      if (isGenerating) return;
+      isGenerating = true;
       statusEl.textContent = '状态：正在生成日程...';
       baseNowEl.textContent = '';
       document.getElementById('planMeta').textContent = '';
@@ -119,26 +123,35 @@
       errEl.textContent = '';
     
       try {
+        const prompt = document.getElementById('prompt').value.trim();
         const horizon = document.getElementById('horizonSelect').value;
         const startDateRaw = document.getElementById('startDateInput').value; // YYYY-MM-DD or empty
         const payload = {
-          prompt: promptEl.value,
+          prompt,
           horizon,
           start_date: startDateRaw || null,
         };
+    
         const resp = await fetch('/api/plan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(payload),
         });
-        if (!resp.ok) throw new Error('生成失败');
+        if (!resp.ok) throw new Error('生成失败：' + resp.status + ' ' + resp.statusText);
+    
         const data = await resp.json();
         currentEvents = data.events || [];
         renderTable(currentEvents);
+    
         rawEl.textContent = (data.raw_output || '') + '\n\n基准时间: ' + (data.base_now || '') + ' / 时区: ' + (data.timezone || '');
         errEl.textContent = data.error_message || '';
         baseNowEl.textContent = '基准时间：' + (data.base_now || '') + '（时区：' + (data.timezone || '') + '）';
-        document.getElementById('planMeta').textContent = `范围：${data.plan_horizon || ''}，起始：${data.plan_start || ''}，天数：${data.plan_days || ''}`;
+    
+        const planMeta = document.getElementById('planMeta');
+        if (planMeta) {
+          planMeta.textContent = `范围：${data.plan_horizon || ''}，起始：${data.plan_start || ''}，天数：${data.plan_days || ''}`;
+        }
+    
         if (currentEvents.length > 0) {
           statusEl.textContent = `状态：生成成功，共 ${currentEvents.length} 条事件`;
         } else {
@@ -149,9 +162,11 @@
         statusEl.textContent = '状态：生成失败，请重试';
         errEl.textContent = String(err);
         console.error(err);
+      } finally {
+        isGenerating = false;
       }
-    });
-
+    }
+    
     remindBtn.addEventListener('click', async () => {
       statusEl.textContent = '状态：正在启动提醒任务...' ;
       try {
@@ -169,31 +184,7 @@
       }
     });
 
-    // 修正尾部绑定的元素ID，避免空引用；并修正错误信息元素ID
-    async function generatePlan() {
-      const prompt = document.getElementById('prompt').value.trim();
-      const horizon = document.getElementById('horizonSelect').value;
-      const startDateRaw = document.getElementById('startDateInput').value; // YYYY-MM-DD or empty
-      const payload = {
-        prompt,
-        horizon,
-        start_date: startDateRaw || null,
-      };
-      const resp = await fetch('/api/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await resp.json();
-      document.getElementById('baseNow').innerText = `${data.base_now} [${data.timezone}]`;
-      document.getElementById('rawOutput').innerText = data.raw_output || '';
-      document.getElementById('errorOutput').innerText = data.error_message || '';
-      const planMeta = document.getElementById('planMeta');
-      if (planMeta) {
-        planMeta.innerText = `范围：${data.plan_horizon || ''}, 起始：${data.plan_start || ''}, 天数：${data.plan_days || ''}`;
-      }
-      renderTable(data.events || []);
-    }
+    // 已移除重复的 generatePlan 定义（统一使用上方版本），避免覆盖增强逻辑
     
     document.getElementById('generateBtn').addEventListener('click', generatePlan);
   </script>

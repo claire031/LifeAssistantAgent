@@ -296,3 +296,160 @@ async def remind(req: RemindRequest):
         _reminder_task.cancel()
     _reminder_task = asyncio.create_task(schedule_reminders(req.events))
     return {"status": "started"}
+
+# 将中文“周几/星期几”解析为相对 day_idx
+import re
+_WEEKDAY_PATTERNS = [
+    (re.compile(r"周一|星期一"), 0),
+    (re.compile(r"周二|星期二"), 1),
+    (re.compile(r"周三|星期三"), 2),
+    (re.compile(r"周四|星期四"), 3),
+    (re.compile(r"周五|星期五"), 4),
+    (re.compile(r"周六|星期六"), 5),
+    (re.compile(r"周日|星期日|周天|星期天"), 6),
+]
+
+def _weekday_day_index(sent: str, start_dt: datetime, window_days: int) -> int | None:
+    base_weekday = start_dt.weekday()  # 0=Mon
+    for pat, target_wd in _WEEKDAY_PATTERNS:
+        if pat.search(sent):
+            # 找到从 start_dt 开始最近的该周几索引
+            for delta in range(window_days):
+                wd = (base_weekday + delta) % 7
+                if wd == target_wd:
+                    return delta
+    return None
+
+# 地点实体识别（简化版）
+_LOCATIONS = ["寿司郎", "星巴克", "健身房", "医院", "公司", "家"]
+
+def _extract_location(sent: str) -> str | None:
+    for loc in _LOCATIONS:
+        if loc in sent:
+            return loc
+    return None
+
+# 饮食目标识别与方案生成（示例逻辑）
+_DIET_GOALS = {
+    "减脂": {
+        "name": "低脂",
+        "kcal": "500-650 kcal",
+        "macro": "蛋白质30-40g / 碳水60-90g / 脂肪<20g",
+        "examples": "鸡胸肉+糙米+蔬菜；豆腐蔬菜汤+全麦面包；三文鱼（少油）+藜麦+沙拉",
+    },
+    "增肌": {
+        "name": "高蛋白",
+        "kcal": "650-800 kcal",
+        "macro": "蛋白质40-60g / 碳水80-110g / 脂肪20-30g",
+        "examples": "牛排+土豆泥+西兰花；蛋白沙拉+全麦意面；鸡胸+红薯+蔬菜",
+    },
+    "维持": {
+        "name": "均衡",
+        "kcal": "600-750 kcal",
+        "macro": "蛋白质30-45g / 碳水80-100g / 脂肪20-30g",
+        "examples": "鱼肉+糙米+时蔬；瘦肉蔬菜炒饭（少油）；杂粮饭+素菜",
+    }
+}
+
+def _diet_goal_from_text(text: str) -> str | None:
+    t = text
+    if any(k in t for k in ["减脂", "低脂"]):
+        return "减脂"
+    if any(k in t for k in ["增肌", "高蛋白"]):
+        return "增肌"
+    if any(k in t for k in ["维持", "均衡"]):
+        return "维持"
+    return None
+
+def _diet_details_for_text(text: str) -> str | None:
+    goal = _diet_goal_from_text(text)
+    if not goal:
+        return None
+    plan = _DIET_GOALS[goal]
+    return (
+        f"饮食目标：{plan['name']}（{goal}）；建议能量：{plan['kcal']}；宏量：{plan['macro']}；示例：{plan['examples']}。"
+    )
+
+# 更新事件抽取，支持周几/地点/饮食方案
+def _extract_required_events(prompt: str, start_dt: datetime, window_days: int) -> list[EventItem]:
+    lines = [l.strip() for l in (prompt or '').splitlines() if l.strip()]
+    events: list[EventItem] = []
+
+    def mk_iso(day_idx: int, hour: int, minute: int, dur_min: int = 60):
+        base = start_dt + timedelta(days=max(0, min(day_idx, window_days-1)))
+        s = base.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        e = s + timedelta(minutes=dur_min)
+        return s.isoformat(), e.isoformat()
+
+    KEYWORDS = [
+        ('用药', ['用药', '服用', '药', '吃药'], '用药', 15),
+        ('运动', ['运动', '健身', '跑步', '有氧', '瑜伽'], '运动', 45),
+        ('饮食', ['吃饭', '午餐', '晚餐', '早餐', '寿司郎', '饮食', '午饭'], '饮食', 60),
+        ('家务', ['洗衣', '洗衣服', '整理房间', '打扫', '采购', '买菜', '购物'], '其他', 90),
+        ('会议', ['会议', '面试', '沟通', '电话', '复盘'], '其他', 60),
+    ]
+
+    def count_hint(s: str) -> int:
+        if '至少' in s and '一次' in s:
+            return 1
+        if '每天' in s or '每日' in s:
+            return window_days
+        m = re.search(r"每周(\d+)次", s)
+        if m:
+            return int(m.group(1))
+        return 1
+
+    def prefer_midday(s: str) -> bool:
+        return ('必须中午' in s) or ('中午去' in s) or ('午饭' in s) or ('午餐' in s)
+
+    for sent in lines:
+        for tag, kws, cat_label, default_dur in KEYWORDS:
+            if any(kw in sent for kw in kws):
+                default_hour = _hour_by_timeword(sent)
+                if '寿司郎' in sent or prefer_midday(sent):
+                    default_hour = 12
+                hv = _time_from_sentence(sent, default_hour)
+                if hv:
+                    h, mi = hv
+                else:
+                    h, mi = (12, 0) if cat_label == '饮食' else (9, 0)
+                # 周几优先安排到最近的指定星期
+                wd_idx = _weekday_day_index(sent, start_dt, window_days)
+                times = count_hint(sent)
+                for j in range(times):
+                    day_idx = wd_idx if wd_idx is not None else min(j, window_days-1)
+                    s_iso, e_iso = mk_iso(day_idx, h, mi, default_dur)
+                    title = sent
+                    if '寿司郎' in sent:
+                        title = '去寿司郎吃饭'
+                    elif '洗衣' in sent:
+                        title = '洗衣服'
+                    elif '用药' in sent or '服用' in sent or '药' in sent:
+                        title = '按医嘱用药'
+                    elif '有氧' in sent:
+                        title = '有氧运动'
+                    elif '健身' in sent:
+                        title = '健身训练'
+                    elif cat_label == '饮食' and _diet_goal_from_text(sent):
+                        # 示例：减脂期低脂午餐
+                        title = f"{_DIET_GOALS[_diet_goal_from_text(sent)]['name']}餐"
+                        if prefer_midday(sent):
+                            title = f"{title}（午餐）"
+                    details = sent
+                    loc = _extract_location(sent)
+                    if loc:
+                        details = details + f"；地点：{loc}"
+                    diet_detail = _diet_details_for_text(sent)
+                    if diet_detail and cat_label == '饮食':
+                        details = details + '；' + diet_detail
+                    event = EventItem(
+                        title=title,
+                        category=_normalize_category(cat_label),
+                        start_time=s_iso,
+                        end_time=e_iso,
+                        details=details,
+                        reminder_minutes_before=10,
+                    )
+                    events.append(event)
+                break
+    return events

@@ -1,0 +1,30 @@
+{
+  "timestamp": "2026-02-27T16:45:27.995045",
+  "tests": [
+    {
+      "name": "health_check",
+      "status": "pass"
+    },
+    {
+      "name": "llm_connection",
+      "status": "pass"
+    },
+    {
+      "name": "simple_plan",
+      "status": "pass",
+      "events": 1,
+      "time": 12.204002380371094
+    },
+    {
+      "name": "complex_plan",
+      "status": "pass",
+      "events": 3,
+      "time": 16.91526508331299
+    },
+    {
+      "name": "thinking_process",
+      "status": "pass",
+      "thinking_length": 565
+    }
+  ]
+}

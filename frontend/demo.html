@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>生活助理智能体 v2.0</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+
+    /* ── 顶栏 ── */
+    header {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      border-bottom: 1px solid #334155;
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header .logo {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+    header h1 { font-size: 18px; font-weight: 700; color: #f1f5f9; }
+    header span { font-size: 12px; color: #64748b; margin-left: 4px; }
+    .status-dot {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 6px;
+      font-size: 12px; color: #22c55e;
+    }
+    .status-dot::before {
+      content: "";
+      width: 8px; height: 8px;
+      background: #22c55e;
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* ── 主布局 ── */
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 32px 24px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    @media (max-width: 768px) {
+      .container { grid-template-columns: 1fr; }
+    }
+
+    /* ── 卡片 ── */
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 16px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .card-title .icon {
+      width: 24px; height: 24px;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px;
+    }
+
+    /* ── 输入区 ── */
+    .input-section { grid-column: 1 / -1; }
+
+    .prompt-wrap {
+      position: relative;
+    }
+    textarea {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      color: #f1f5f9;
+      font-size: 15px;
+      line-height: 1.6;
+      padding: 16px;
+      resize: none;
+      height: 100px;
+      transition: border-color 0.2s;
+      font-family: inherit;
+    }
+    textarea:focus { outline: none; border-color: #6366f1; }
+    textarea::placeholder { color: #475569; }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+      margin-top: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    select {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #e2e8f0;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    select:focus { outline: none; border-color: #6366f1; }
+
+    .toggle-wrap {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; color: #94a3b8;
+    }
+    .toggle {
+      width: 36px; height: 20px;
+      background: #334155;
+      border-radius: 10px;
+      position: relative;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .toggle.on { background: #6366f1; }
+    .toggle::after {
+      content: "";
+      position: absolute;
+      width: 14px; height: 14px;
+      background: white;
+      border-radius: 50%;
+      top: 3px; left: 3px;
+      transition: left 0.2s;
+    }
+    .toggle.on::after { left: 19px; }
+
+    .btn {
+      margin-left: auto;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 24px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn .spinner {
+      width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    .btn.loading .spinner { display: block; }
+    .btn.loading .btn-text { display: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── 快捷示例 ── */
+    .examples {
+      display: flex; gap: 8px; flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .example-chip {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 20px;
+      padding: 5px 12px;
+      font-size: 12px;
+      color: #94a3b8;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .example-chip:hover {
+      border-color: #6366f1;
+      color: #a5b4fc;
+    }
+
+    /* ── 推理过程 ── */
+    .thinking-box {
+      background: #0f172a;
+      border: 1px solid #1e3a5f;
+      border-left: 3px solid #3b82f6;
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: #93c5fd;
+      white-space: pre-wrap;
+      max-height: 200px;
+      overflow-y: auto;
+      display: none;
+    }
+    .thinking-box.visible { display: block; }
+
+    /* ── 事件列表 ── */
+    .events-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .event-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      animation: fadeIn 0.3s ease;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .event-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+    .cat-运动 { background: #22c55e; }
+    .cat-饮食 { background: #f59e0b; }
+    .cat-交通 { background: #f97316; }
+    .cat-情感 { background: #ec4899; }
+    .cat-其他 { background: #6366f1; }
+
+    .event-body { flex: 1; min-width: 0; }
+    .event-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f1f5f9;
+      margin-bottom: 4px;
+    }
+    .event-meta {
+      font-size: 12px;
+      color: #64748b;
+      display: flex; gap: 12px; flex-wrap: wrap;
+    }
+    .event-meta span { display: flex; align-items: center; gap: 4px; }
+    .event-details {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 6px;
+      line-height: 1.5;
+    }
+    .event-notes {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 4px;
+      font-style: italic;
+    }
+
+    .cat-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-weight: 500;
+    }
+    .badge-运动 { background: rgba(34,197,94,0.15); color: #86efac; }
+    .badge-饮食 { background: rgba(245,158,11,0.15); color: #fcd34d; }
+    .badge-交通 { background: rgba(249,115,22,0.15); color: #fdba74; }
+    .badge-情感 { background: rgba(236,72,153,0.15); color: #f9a8d4; }
+    .badge-其他 { background: rgba(99,102,241,0.15); color: #a5b4fc; }
+
+    /* ── 空状态 ── */
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: #475569;
+    }
+    .empty-state .big-icon { font-size: 40px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+
+    /* ── 统计栏 ── */
+    .stats-bar {
+      display: flex; gap: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .stat {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px 16px;
+      flex: 1;
+      min-width: 80px;
+      text-align: center;
+    }
+    .stat-num { font-size: 22px; font-weight: 700; color: #f1f5f9; }
+    .stat-label { font-size: 11px; color: #64748b; margin-top: 2px; }
+
+    /* ── 错误提示 ── */
+    .error-box {
+      background: rgba(239,68,68,0.1);
+      border: 1px solid rgba(239,68,68,0.3);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: #fca5a5;
+      display: none;
+    }
+    .error-box.visible { display: block; }
+
+    /* ── 冲突提示 ── */
+    .conflict-badge {
+      background: rgba(245,158,11,0.15);
+      border: 1px solid rgba(245,158,11,0.3);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      color: #fcd34d;
+      display: none;
+      margin-bottom: 12px;
+    }
+    .conflict-badge.visible { display: block; }
+
+    /* ── 响应时间 ── */
+    .perf-tag {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 8px;
+      text-align: right;
+    }
+
+    /* ── 滚动条 ── */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🤖</div>
+  <h1>生活助理智能体</h1>
+  <span>v2.0</span>
+  <div class="status-dot" id="statusDot">API 已连接</div>
+</header>
+
+<div class="container">
+
+  <!-- 输入区 -->
+  <div class="card input-section">
+    <div class="card-title">
+      <div class="icon" style="background:rgba(99,102,241,0.2)">✏️</div>
+      告诉我你的日程需求
+    </div>
+
+    <div class="prompt-wrap">
+      <textarea id="promptInput"
+        placeholder="例如：明天早上8点服用降压药，下午3点去健身房跑步1小时，晚上7点吃晚饭..."
+      ></textarea>
+    </div>
+
+    <div class="examples">
+      <span class="example-chip" onclick="fillExample(this)">明天早上8点服用维生素C</span>
+      <span class="example-chip" onclick="fillExample(this)">帮我安排下周三次健身，每次1小时</span>
+      <span class="example-chip" onclick="fillExample(this)">每天早晚各服一次降压药，中午健身30分钟</span>
+      <span class="example-chip" onclick="fillExample(this)">明天8点服药，9点健身，12点午餐，下午3点开会</span>
+    </div>
+
+    <div class="controls">
+      <select id="periodSelect">
+        <option value="day">规划：今天</option>
+        <option value="week" selected>规划：本周</option>
+        <option value="month">规划：本月</option>
+      </select>
+
+      <select id="strategySelect">
+        <option value="priority">策略：优先级</option>
+        <option value="flexibility">策略：灵活调整</option>
+        <option value="user_preference">策略：用户偏好</option>
+      </select>
+
+      <div class="toggle-wrap">
+        <div class="toggle" id="thinkingToggle" onclick="toggleThinking()"></div>
+        显示推理过程
+      </div>
+
+      <button class="btn" id="generateBtn" onclick="generatePlan()">
+        <div class="spinner"></div>
+        <span class="btn-text">生成日程</span>
+      </button>
+    </div>
+
+    <div class="error-box" id="errorBox"></div>
+  </div>
+
+  <!-- 推理过程 -->
+  <div class="card" id="thinkingCard" style="display:none">
+    <div class="card-title">
+      <div class="icon" style="background:rgba(59,130,246,0.2)">🧠</div>
+      ReAct 推理过程
+    </div>
+    <div class="thinking-box visible" id="thinkingContent">等待生成...</div>
+  </div>
+
+  <!-- 事件结果 -->
+  <div class="card" id="resultsCard">
+    <div class="card-title">
+      <div class="icon" style="background:rgba(34,197,94,0.2)">📅</div>
+      生成的日程事件
+    </div>
+
+    <div class="stats-bar" id="statsBar" style="display:none">
+      <div class="stat">
+        <div class="stat-num" id="statTotal">0</div>
+        <div class="stat-label">总事件</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="statEx" style="color:#86efac">0</div>
+        <div class="stat-label">运动</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="statDiet" style="color:#fcd34d">0</div>
+        <div class="stat-label">饮食</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="statTransport" style="color:#fdba74">0</div>
+        <div class="stat-label">交通</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="statEmotional" style="color:#f9a8d4">0</div>
+        <div class="stat-label">情感</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num" id="statOther" style="color:#a5b4fc">0</div>
+        <div class="stat-label">其他</div>
+      </div>
+    </div>
+
+    <div class="conflict-badge" id="conflictBadge"></div>
+
+    <div class="events-list" id="eventsList">
+      <div class="empty-state">
+        <div class="big-icon">📋</div>
+        <p>输入你的日程需求，点击「生成日程」</p>
+      </div>
+    </div>
+
+    <div class="perf-tag" id="perfTag"></div>
+  </div>
+
+</div>
+
+<script>
+  const API = '';
+  let showThinking = false;
+
+  // 检查 API 状态
+  async function checkStatus() {
+    try {
+      const r = await fetch(`${API}/health`);
+      if (!r.ok) throw new Error();
+      document.getElementById('statusDot').textContent = 'API 已连接';
+      document.getElementById('statusDot').style.color = '#22c55e';
+    } catch {
+      document.getElementById('statusDot').textContent = 'API 未连接';
+      document.getElementById('statusDot').style.color = '#ef4444';
+      document.getElementById('statusDot').style.setProperty('--dot-color', '#ef4444');
+    }
+  }
+
+  function toggleThinking() {
+    showThinking = !showThinking;
+    const t = document.getElementById('thinkingToggle');
+    const c = document.getElementById('thinkingCard');
+    t.classList.toggle('on', showThinking);
+    c.style.display = showThinking ? 'block' : 'none';
+  }
+
+  function fillExample(el) {
+    document.getElementById('promptInput').value = el.textContent;
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '—';
+    try {
+      const d = new Date(iso);
+      return d.toLocaleString('zh-CN', {
+        month: 'numeric', day: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    } catch { return iso; }
+  }
+
+  function renderEvents(events, conflictsResolved) {
+    const list = document.getElementById('eventsList');
+    const statsBar = document.getElementById('statsBar');
+    const conflictBadge = document.getElementById('conflictBadge');
+
+    if (!events || events.length === 0) {
+      list.innerHTML = `<div class="empty-state"><div class="big-icon">😕</div><p>未能解析出事件，请换个描述方式</p></div>`;
+      statsBar.style.display = 'none';
+      return;
+    }
+
+    // 统计
+    const med = events.filter(e => e.category === '用药').length;
+    const ex  = events.filter(e => e.category === '运动').length;
+    const oth = events.length - med - ex;
+    document.getElementById('statTotal').textContent = events.length;
+    document.getElementById('statMed').textContent = med;
+    document.getElementById('statEx').textContent = ex;
+    document.getElementById('statOther').textContent = oth;
+    statsBar.style.display = 'flex';
+
+    // 冲突提示
+    if (conflictsResolved > 0) {
+      conflictBadge.textContent = `⚠️ 检测到 ${conflictsResolved} 个时间冲突，已自动按优先级调整`;
+      conflictBadge.classList.add('visible');
+    } else {
+      conflictBadge.classList.remove('visible');
+    }
+
+    // 渲染事件卡片
+    list.innerHTML = events.map((e, i) => {
+      const cat = e.category || '其他';
+      const delay = i * 60;
+      return `
+        <div class="event-card" style="animation-delay:${delay}ms">
+          <div class="event-dot cat-${cat}"></div>
+          <div class="event-body">
+            <div class="event-title">
+              ${e.title}
+              <span class="cat-badge badge-${cat}" style="margin-left:8px">${cat}</span>
+            </div>
+            <div class="event-meta">
+              <span>🕐 ${formatTime(e.start_time)}</span>
+              ${e.duration_minutes ? `<span>⏱ ${e.duration_minutes} 分钟</span>` : ''}
+              ${e.reminder_minutes_before ? `<span>🔔 提前 ${e.reminder_minutes_before} 分钟</span>` : ''}
+            </div>
+            ${e.details ? `<div class="event-details">${e.details}</div>` : ''}
+            ${e.notes ? `<div class="event-notes">${e.notes}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function generatePlan() {
+    const prompt = document.getElementById('promptInput').value.trim();
+    if (!prompt) {
+      document.getElementById('promptInput').focus();
+      return;
+    }
+
+    const btn = document.getElementById('generateBtn');
+    const errorBox = document.getElementById('errorBox');
+    const thinkingContent = document.getElementById('thinkingContent');
+    const perfTag = document.getElementById('perfTag');
+
+    btn.classList.add('loading');
+    btn.disabled = true;
+    errorBox.classList.remove('visible');
+    perfTag.textContent = '';
+
+    if (showThinking) {
+      thinkingContent.textContent = '正在推理中...';
+    }
+
+    const t0 = Date.now();
+
+    try {
+      const res = await fetch(`${API}/api/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt,
+          period: document.getElementById('periodSelect').value,
+          strategy: document.getElementById('strategySelect').value,
+          include_thinking: showThinking
+        })
+      });
+
+      const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+      perfTag.textContent = `响应时间：${elapsed}s`;
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || `HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+
+      // 显示推理过程
+      if (showThinking && data.thinking) {
+        thinkingContent.textContent = data.thinking;
+      } else if (showThinking) {
+        thinkingContent.textContent = '（模型未返回推理内容）';
+      }
+
+      renderEvents(data.events, data.conflicts_resolved || 0);
+
+    } catch (err) {
+      errorBox.textContent = `请求失败：${err.message}`;
+      errorBox.classList.add('visible');
+      if (showThinking) thinkingContent.textContent = '请求失败';
+    } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+    }
+  }
+
+  // 回车提交
+  document.getElementById('promptInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generatePlan();
+  });
+
+  checkStatus();
+</script>
+</body>
+</html>
